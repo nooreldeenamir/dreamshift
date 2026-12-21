@@ -105,9 +105,9 @@ enum PwCrypto {
     /// passed Face ID) and returns the vault's token.
     static func openKeep(_ vault: PwVault, person: String, blob: Data, context: LAContext) throws -> String {
         guard let keep = vault.keep else { throw Failure.notOnPhone(vault.name) }
-        let se = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob, authenticationContext: context)
+        let se = try DeviceKey.agreement(blob, context: context)
         guard keep.kid == keyCode(se.publicKey.x963Representation.base64EncodedString()) else { throw Failure.notOnPhone(vault.name) }
-        let data = try Sealing.open(v: keep.v, epk: keep.epk, box: keep.box, recipient: se.publicKey.x963Representation, .keep, person: person, vault: vault.slug) { try se.sharedSecretFromKeyAgreement(with: $0) }
+        let data = try Sealing.open(v: keep.v, epk: keep.epk, box: keep.box, recipient: se.publicKey.x963Representation, .keep, person: person, vault: vault.slug, agree: se.agree)
         return String(decoding: data, as: UTF8.self)
     }
 

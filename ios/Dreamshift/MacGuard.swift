@@ -26,18 +26,18 @@ enum MacGuardKey {
 
     /// The public key if there is one already (nil: never made), without making one.
     static func existingPublicKey() -> String? {
-        guard let b = blob(), let k = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: b) else { return nil }
-        return k.publicKey.x963Representation.base64EncodedString()
+        guard let b = blob(), let k = DeviceKey.signingPublicKey(b) else { return nil }
+        return k.x963Representation.base64EncodedString()
     }
 
     /// The public key (x9.63, base64), made on first use.
     static func publicKey() throws -> String {
-        guard SecureEnclave.isAvailable else { throw Failure.noSecureEnclave }
-        if let b = blob(), let k = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: b) { return k.publicKey.x963Representation.base64EncodedString() }
+        guard DeviceKey.available else { throw Failure.noSecureEnclave }
+        if let b = blob(), let k = DeviceKey.signingPublicKey(b) { return k.x963Representation.base64EncodedString() }
         var err: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &err) else { throw Failure.keychain(-1) }
-        let k = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
-        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: k.dataRepresentation]
+        let k = try DeviceKey.makeSigning(access)
+        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: k.blob]
         KeychainNames.delete(service, account: account)
         let s = SecItemAdd(add as CFDictionary, nil)
         guard s == errSecSuccess else { throw Failure.keychain(s) }
@@ -77,15 +77,13 @@ enum MacGuardKey {
     /// e.g. a website-login approval (0xFF + prefix + text, WebLogins.swift `shownBytes`).
     static func sign(data: Data, context ctx: LAContext) throws -> String {
         guard let b = blob() else { throw Failure.keychain(errSecItemNotFound) }
-        let k = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: b, authenticationContext: ctx)
-        return try k.signature(for: data).derRepresentation.base64EncodedString()
+        return try DeviceKey.sign(data, blob: b, context: ctx).derRepresentation.base64EncodedString()
     }
 
     /// Signs exactly this text with a context that has passed Face ID already (one Face ID for several keys).
     static func sign(_ text: String, context ctx: LAContext) throws -> String {
         guard let b = blob() else { throw Failure.keychain(errSecItemNotFound) }
-        let k = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: b, authenticationContext: ctx)
-        return try k.signature(for: Data(text.utf8)).derRepresentation.base64EncodedString()
+        return try DeviceKey.sign(Data(text.utf8), blob: b, context: ctx).derRepresentation.base64EncodedString()
     }
 
     /// Signs exactly this text (Face ID first). DER signature, base64.
@@ -98,8 +96,7 @@ enum MacGuardKey {
         } catch {
             throw Failure.cancelled
         }
-        let k = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: b, authenticationContext: ctx)
-        return try k.signature(for: Data(text.utf8)).derRepresentation.base64EncodedString()
+        return try DeviceKey.sign(Data(text.utf8), blob: b, context: ctx).derRepresentation.base64EncodedString()
     }
 
     /// How long one approval lasts, this iPhone's own setting (the server cannot change it): in minutes, 0 = every

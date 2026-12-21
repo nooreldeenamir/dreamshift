@@ -31,18 +31,18 @@ enum LoginsKey {
 
     /// The public key (x9.63, base64), or nil before the setup.
     static func existing() -> String? {
-        guard let b = blob(), let k = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: b) else { return nil }
-        return k.publicKey.x963Representation.base64EncodedString()
+        guard let b = blob(), let k = DeviceKey.agreementPublicKey(b) else { return nil }
+        return k.x963Representation.base64EncodedString()
     }
 
     /// Makes the key (Face ID guards every use of it) and returns its public half.
     static func make() throws -> String {
-        guard SecureEnclave.isAvailable else { throw MacGuardKey.Failure.noSecureEnclave }
+        guard DeviceKey.available else { throw MacGuardKey.Failure.noSecureEnclave }
         var err: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &err) else { throw MacGuardKey.Failure.keychain(-1) }
-        let k = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
+        let k = try DeviceKey.makeAgreement(access)
         KeychainNames.delete(service, account: account)
-        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: k.dataRepresentation]
+        let add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecValueData as String: k.blob]
         let s = SecItemAdd(add as CFDictionary, nil)
         guard s == errSecSuccess else { throw MacGuardKey.Failure.keychain(s) }
         return k.publicKey.x963Representation.base64EncodedString()
@@ -125,8 +125,8 @@ enum LoginsKey {
 
     private static func openBox(_ s: SealedToken, _ purpose: SealPurpose, person: String, vault: String, context: LAContext) throws -> Data {
         guard let b = blob() else { throw MacGuardKey.Failure.keychain(errSecItemNotFound) }
-        let priv = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: b, authenticationContext: context)
-        return try Sealing.open(v: s.v, epk: s.epk, box: s.box, recipient: priv.publicKey.x963Representation, purpose, person: person, vault: vault) { try priv.sharedSecretFromKeyAgreement(with: $0) }
+        let priv = try DeviceKey.agreement(b, context: context)
+        return try Sealing.open(v: s.v, epk: s.epk, box: s.box, recipient: priv.publicKey.x963Representation, purpose, person: person, vault: vault, agree: priv.agree)
     }
 }
 

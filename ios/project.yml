@@ -137,6 +137,7 @@ targets:
     sources:
       - DreamshiftAutoFill
       - Dreamshift/Sealing.swift
+      - Dreamshift/DeviceKey.swift  # this phone's keys (Secure Enclave), PwCrypto.openKeep
       - Dreamshift/PasswordShared.swift
       - Dreamshift/PwMatch.swift
       - Dreamshift/SearchMatch.swift

@@ -556,8 +556,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         if (!files || Object.keys(files).length !== allow.length || !allow.every((k) => typeof files[k] === 'string' && files[k].length <= 200_000)) {
           return { exitCode: 1, output: '', ms: Date.now() - started, error: 'invalid extension bundle' };
         }
-        const server = /server:\s*"(wss:\/\/[A-Za-z0-9.:\-\[\]]+\/chromebridge|ws:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/chromebridge)"/.exec(files['config.js'])?.[1];
-        const token = /token:\s*"([A-Za-z0-9_-]{32,128})"/.exec(files['config.js'])?.[1];
+        const { server, token } = chromeConfigOf(files['config.js']);
         if (!server || !token) {
           return { exitCode: 1, output: '', ms: Date.now() - started, error: 'config.js must point to /chromebridge and hold a valid token' };
         }
@@ -571,7 +570,6 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         } catch {}
         // The popup, confirm page and icons come base64 in `extra` (this app has no own copy): only these names.
         const extra = m.extra && typeof m.extra === 'object' ? m.extra : {};
-        const EXTRA_NAME = /^([a-z][a-z0-9-]*\.(js|html|css)|icons\/icon(16|32|48|128)\.png)$/;
         for (const [name, b64] of Object.entries(extra)) {
           if (!EXTRA_NAME.test(name) || name === 'config.js' || typeof b64 !== 'string' || b64.length > 400_000) continue;
           const target = path.join(dir, name);
@@ -932,6 +930,24 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
   };
 }
 
+/**
+ * The bridge address and token of a developer install's config.js (the same rule as the Mac's chromeConfigFrom in
+ * server/macagent.ts): the desktop app's relay `ws://127.0.0.1:<port>/chromebridge/v2` or a Dreamshift service on this
+ * computer `ws://<loopback>[:port]/chromebridge`, never a remote address (the extension refuses one, shared.js
+ * validServer). Before, only the old `/chromebridge` and `wss://` forms passed, so every developer install over the
+ * Dreamshift network failed with "config.js must point to /chromebridge". Pure.
+ */
+function chromeConfigOf(text) {
+  const t = typeof text === 'string' ? text : '';
+  const server = /server:\s*"(ws:\/\/127\.0\.0\.1:\d{4,5}\/chromebridge\/v2|ws:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/chromebridge)"/.exec(t)?.[1] || '';
+  const token = /token:\s*"([A-Za-z0-9_-]{32,128})"/.exec(t)?.[1] || '';
+  return { server, token };
+}
+/** The extension's other files a developer install takes from the server (`extra`): the popup, the confirm page, the
+ *  AutoFill content scripts in autofill/ (docs/passwords.md "AutoFill in Chrome"; without them the manifest names
+ *  missing files and Chrome refuses to load the extension), the icons and the font. Nothing else, no other folder. */
+const EXTRA_NAME = /^((autofill\/)?[a-z][a-z0-9-]*\.(js|html|css)|icons\/icon(16|32|48|128)\.png|fonts\/[A-Za-z0-9-]+\.(woff2|txt))$/;
+
 /** Whether the desktop app runs the agent: outside macOS, with a server (not the local service, also one on the Dreamshift network), not in the smoke test. */
 function shouldRun({ platform = process.platform, url, env = process.env, mesh = false } = {}) {
   if (platform === 'darwin' || env.TASKDESK_COMPUTER_CHANNEL === 'off') return false;
@@ -986,4 +1002,4 @@ function confirmText({ task, command, kind, purpose }) {
   };
 }
 
-module.exports = { updateResult, updateFields, awakeFields, awakeAnswer, baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, isToolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS, TOOL_LEASE_MS };
+module.exports = { chromeConfigOf, EXTRA_NAME, updateResult, updateFields, awakeFields, awakeAnswer, baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, isToolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS, TOOL_LEASE_MS };

@@ -568,3 +568,14 @@ test('a job task title cut at 200 keeps a whole emoji', () => {
   const a = require('./computeragent.cjs');
   assert.deepEqual(a.taskOf({ task: { id: 't1', title: `${'a'.repeat(199)}📅tail` } }), { id: 't1', title: 'a'.repeat(199) + '📅' });
 });
+
+test('developer install: the relay address and the AutoFill files pass, nothing else', () => {
+  const cfg = (server) => `export const CONFIG = { server: "${server}", token: "${'a'.repeat(43)}" }`;
+  assert.equal(a.chromeConfigOf(cfg('ws://127.0.0.1:41234/chromebridge/v2')).server, 'ws://127.0.0.1:41234/chromebridge/v2');
+  assert.equal(a.chromeConfigOf(cfg('ws://127.0.0.1:5270/chromebridge')).server, 'ws://127.0.0.1:5270/chromebridge');
+  assert.equal(a.chromeConfigOf(cfg('wss://evil.example.com/chromebridge')).server, '');
+  assert.equal(a.chromeConfigOf(cfg('ws://10.0.0.2:41234/chromebridge/v2')).server, '');
+  assert.equal(a.chromeConfigOf('export const CONFIG = { server: "ws://127.0.0.1:41234/chromebridge/v2", token: "short" }').token, '');
+  for (const ok of ['popup.js', 'connect.html', 'ui.css', 'shared.js', 'autofill/detect.js', 'autofill/worker.js', 'icons/icon16.png', 'fonts/source-serif-4.woff2', 'fonts/OFL.txt']) assert.ok(a.EXTRA_NAME.test(ok), ok);
+  for (const no of ['../x.js', 'autofill/../x.js', 'other/x.js', 'autofill/sub/x.js', 'x.sh', '.hidden.js', 'fonts/x.js']) assert.ok(!a.EXTRA_NAME.test(no), no);
+});

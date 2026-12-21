@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       shots:
-        description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all'
+        description: 'Only these screenshots (SHOTS_ONLY of scripts/ios-shots.sh, e.g. models); empty: all. autofill-live: only the live AutoFill test (Safari + the AutoFill extension, scripts/ios-autofill-live.sh), no other tests or shots'
         required: false
         default: ''
   # After the merge, at most once an hour (not at every merge: a run takes a macOS runner for about 40 minutes and
@@ -186,8 +186,17 @@ jobs:
       - name: Build for the simulator
         if: steps.latest.outputs.superseded != 'true'
         working-directory: ios
+        env:
+          SHOTS: ${{ inputs.shots }}
         run: |
-          TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
+          if [ "$SHOTS" = autofill-live ]; then
+            # The live AutoFill test needs the extension's capability and the Keychain group the app shares with it:
+            # the simulator takes them from the ad-hoc signature (no team, no profile).
+            TASKDESK_TEAM="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile TASKDESK_ENTITLEMENTS=Dreamshift/Dreamshift.entitlements \
+              TASKDESK_AUTOFILL_ENTITLEMENTS=DreamshiftAutoFill/DreamshiftAutoFill.entitlements xcodegen generate --quiet
+          else
+            TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
+          fi
           xcodebuild -project Dreamshift.xcodeproj -scheme Dreamshift -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
       - name: Keep the simulator app
@@ -205,7 +214,7 @@ jobs:
           path: ${{ runner.temp }}/Dreamshift-simulator.zip
           retention-days: 3
       - name: Unit tests (the list rules, web/view.cases.json)
-        if: steps.latest.outputs.superseded != 'true'
+        if: steps.latest.outputs.superseded != 'true' && inputs.shots != 'autofill-live'
         working-directory: ios
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
@@ -221,7 +230,7 @@ jobs:
           [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/unit-tests.xcresult" "iPhone unit tests"
           exit "$code"
       - name: Phone connection UI tests (#1058 layer 4)
-        if: steps.latest.outputs.superseded != 'true'
+        if: steps.latest.outputs.superseded != 'true' && inputs.shots != 'autofill-live'
         working-directory: ios
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
@@ -234,7 +243,7 @@ jobs:
           [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/connection-tests.xcresult" "Phone connection UI tests"
           exit "$code"
       - name: Scroll measurement (ScrollPerfTests)
-        if: steps.latest.outputs.superseded != 'true'
+        if: steps.latest.outputs.superseded != 'true' && inputs.shots != 'autofill-live'
         timeout-minutes: 8
         # Stutter in numbers (.claude/rules/mobile-smooth.md, "Measuring it"): scroll hitches of the list and the long
         # chat and the chat's open time, in the demo with -demoLong, into the run's summary (scripts/ios-perf-summary.mjs).
@@ -253,18 +262,25 @@ jobs:
           node ../scripts/ios-perf-summary.mjs "$RUNNER_TEMP/scroll-perf.log" "$code" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: Screenshots
-        if: steps.latest.outputs.superseded != 'true'
+        if: steps.latest.outputs.superseded != 'true' && inputs.shots != 'autofill-live'
         # A PR: only the shots that are checked (about 1 min), unless it has the label ios-shots. master: all of them.
         env:
           SHOTS_SET: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ios-shots') && 'checked' || 'all' }}
           SHOTS_ONLY: ${{ inputs.shots }}
         run: ./scripts/ios-shots.sh
       - name: Screenshots in German
-        if: steps.latest.outputs.superseded != 'true'
+        if: steps.latest.outputs.superseded != 'true' && inputs.shots != 'autofill-live'
         # The app in German (the person's setting `language`): a few shots named de-*.
         env:
           SHOTS_ONLY: german
         run: ./scripts/ios-shots.sh
+      - name: Live AutoFill test (Safari + the AutoFill extension)
+        if: steps.latest.outputs.superseded != 'true' && inputs.shots == 'autofill-live'
+        # Only by hand (-f shots=autofill-live): the real extension in Safari against a test instance, Face ID matched
+        # in the simulator (ios/DreamshiftUITests/AutoFillLiveTests.swift). About 10 min; its screenshots and checks go
+        # into the artifact ios-shots (autofill-live/).
+        timeout-minutes: 30
+        run: ./scripts/ios-autofill-live.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.latest.outputs.superseded != 'true' && always()
         # The shots are for looking at; a full artifact store must not turn a green build red.
